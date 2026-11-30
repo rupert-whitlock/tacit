@@ -6,7 +6,7 @@ import { closeSync, copyFileSync, existsSync, fsyncSync, mkdirSync, openSync, re
 import { join } from 'node:path';
 
 const read = (f) => JSON.parse(readFileSync(f, 'utf8'));
-function writeAtomic(f, text) {
+export function writeAtomic(f, text) {
   const tmp = f + '.tmp';
   const fd = openSync(tmp, 'w');
   try { writeSync(fd, text); fsyncSync(fd); } finally { closeSync(fd); }

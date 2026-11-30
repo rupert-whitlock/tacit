@@ -30,6 +30,14 @@ export function mintRetryDue(rec, { ranOut = false, at = Date.now() } = {}) {
   if (Number(e.until) > at) return since > 60 * 60e3;
   return (relayFault(e) || (Number(rec.errorCount) || 0) < 4) && since > (ranOut ? 60 : 10) * 60e3;
 }
+export function unprovableThrough(m) {
+  const kind = /classified as '([a-z_]+)'/.exec(m), op = /resolvable leaf \(opcode 0x([0-9a-f]{2})\)/i.exec(m);
+  if (kind) return kind[1] === 'crossout_mint' ? 'arrived' : /^(swap|lp_|harvest|protocol_fee|farm)/.test(kind[1]) ? 'pool' : 'other';
+  if (op) return /^6[cd]$/i.test(op[1]) ? 'shielded' : 'other';
+  if (/not produced by a known cxfer and not a supply leaf|non-confidential input at index|atomic settlement whose asset input/.test(m)) return 'other';
+  return null;
+}
+
 const nextUtcDay = (t) => { const d = new Date(t); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() + 1, 0, 1); };
 
 const stripHex = (h) => String(h).replace(/^0x/, '');
@@ -436,14 +444,6 @@ export function makeBurnDepositUx(deps) {
     const n = (x) => (Number.isFinite(Number(x)) && Number(x) >= 0 ? Math.round(Number(x)) : 0);
     const doing = p.state === 'running' && (p.phase === 'reading' || p.phase === 'headers' || p.phase === 'verifying') ? { phase: p.phase, done: n(p.done), total: n(p.total) } : {};
     return { progress: { state: p.state, ahead: n(p.ahead), runningSec: n(p.runningSec), ...doing } };
-  }
-
-  function unprovableThrough(m) {
-    const kind = /classified as '([a-z_]+)'/.exec(m), op = /resolvable leaf \(opcode 0x([0-9a-f]{2})\)/i.exec(m);
-    if (kind) return kind[1] === 'crossout_mint' ? 'arrived' : /^(swap|lp_|harvest|protocol_fee|farm)/.test(kind[1]) ? 'pool' : 'other';
-    if (op) return /^6[cd]$/i.test(op[1]) ? 'shielded' : 'other';
-    if (/not produced by a known cxfer and not a supply leaf|non-confidential input at index|atomic settlement whose asset input/.test(m)) return 'other';
-    return null;
   }
 
   async function traceNote({ txid, vout, assetId, onProgress = null }) {

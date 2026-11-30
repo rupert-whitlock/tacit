@@ -25,7 +25,14 @@
 //   FB_LP_PAIR           btc-eth or off (off when unset): a provider of Bitcoin for ETH and ETH for Bitcoin (lib/pair.mjs), a process and a key of its own
 //   FB_LP_REVERSE_MAX_SATS   in that mode, the most sats out at once, whatever is funded (a whole number)
 
+import { STUCK_REBALANCE_BOUNDS, TAC_AMOUNT_RE } from './stuck-rebalance.mjs';
+
 const uint = (name, v) => { if (!/^\d{1,30}$/.test(v)) throw new Error(`${name} must be a whole number (got "${v}")`); return v; };
+const posTac = (name, raw) => {
+  const t = String(raw).trim();
+  if (!TAC_AMOUNT_RE.test(t) || Number(t) <= 0) throw new Error(`${name} must be a positive amount of TAC (got "${t.slice(0, 20)}")`);
+  return t;
+};
 
 export function applyEnv(C, env = process.env) {
   const out = { ...C, quote: { ...(C.quote || {}) } };
@@ -63,9 +70,34 @@ export function applyEnv(C, env = process.env) {
     if (has('FB_LP_REVERSE_MIN_AMOUNT')) r.minAmount = uint('FB_LP_REVERSE_MIN_AMOUNT', String(env.FB_LP_REVERSE_MIN_AMOUNT).trim());
     if (has('FB_LP_REVERSE_MAX_AMOUNT')) r.maxAmount = uint('FB_LP_REVERSE_MAX_AMOUNT', String(env.FB_LP_REVERSE_MAX_AMOUNT).trim());
     if (has('FB_LP_REVERSE_MAX_OPEN')) { const n = Number(env.FB_LP_REVERSE_MAX_OPEN); if (!Number.isInteger(n) || n < 1 || n > 20) throw new Error(`FB_LP_REVERSE_MAX_OPEN must be 1 to 20 (got "${env.FB_LP_REVERSE_MAX_OPEN}")`); r.maxOpen = n; }
-    if (has('FB_LP_REVERSE_MAX_TAC')) { const t = String(env.FB_LP_REVERSE_MAX_TAC).trim(); if (!/^\d{1,12}(\.\d{1,8})?$/.test(t) || Number(t) <= 0) throw new Error(`FB_LP_REVERSE_MAX_TAC must be a positive amount of TAC (got "${t.slice(0, 20)}")`); r.maxTac = t; }
+    if (has('FB_LP_REVERSE_MAX_TAC')) r.maxTac = posTac('FB_LP_REVERSE_MAX_TAC', env.FB_LP_REVERSE_MAX_TAC);
     if (has('FB_LP_REVERSE_MAX_SATS')) r.maxSats = uint('FB_LP_REVERSE_MAX_SATS', String(env.FB_LP_REVERSE_MAX_SATS).trim());
     out.reverse = r;
+  }
+  // Stuck-TAC order-book rebalance loop (lib/stuck-rebalance.mjs): off unless asked for; bad values stop startup.
+  if (has('FB_LP_STUCK_REBALANCE') || ['MIN_SELL_SATS', 'MAX_BUY_SATS', 'MIN_RECOVER_BPS', 'MAX_DAILY_TAC', 'LISTING_TTL_SECS'].some((k) => has('FB_LP_STUCK_' + k))) {
+    const s = { ...(C.stuckRebalance && typeof C.stuckRebalance === 'object' ? C.stuckRebalance : {}) };
+    if (has('FB_LP_STUCK_REBALANCE')) {
+      const v = String(env.FB_LP_STUCK_REBALANCE).trim().toLowerCase();
+      if (!['off', 'dry', 'on'].includes(v)) throw new Error(`FB_LP_STUCK_REBALANCE must be off, dry, or on (got "${env.FB_LP_STUCK_REBALANCE}")`);
+      s.mode = v;
+    }
+    const posNumEnv = (name) => {
+      const t = String(env[name]).trim(), n = Number(t);
+      if (!/^\d*\.?\d+$/.test(t) || !Number.isFinite(n) || n <= 0) throw new Error(`${name} must be a positive number (got "${t.slice(0, 20)}")`);
+      return n;
+    };
+    const posIntEnv = (name, min, max) => {
+      const t = String(env[name]).trim(), n = Number(t);
+      if (!/^\d+$/.test(t) || !Number.isInteger(n) || n < min || n > max) throw new Error(`${name} must be ${min} to ${max} (got "${t.slice(0, 20)}")`);
+      return n;
+    };
+    if (has('FB_LP_STUCK_MIN_SELL_SATS')) s.minSellUnitSats = posNumEnv('FB_LP_STUCK_MIN_SELL_SATS');
+    if (has('FB_LP_STUCK_MAX_BUY_SATS')) s.maxBuyUnitSats = posNumEnv('FB_LP_STUCK_MAX_BUY_SATS');
+    if (has('FB_LP_STUCK_MIN_RECOVER_BPS')) s.minRecoverBps = posIntEnv('FB_LP_STUCK_MIN_RECOVER_BPS', ...STUCK_REBALANCE_BOUNDS.minRecoverBps);
+    if (has('FB_LP_STUCK_LISTING_TTL_SECS')) s.listingTtlSecs = posIntEnv('FB_LP_STUCK_LISTING_TTL_SECS', ...STUCK_REBALANCE_BOUNDS.listingTtlSecs);
+    if (has('FB_LP_STUCK_MAX_DAILY_TAC')) s.maxPerDayTac = posTac('FB_LP_STUCK_MAX_DAILY_TAC', env.FB_LP_STUCK_MAX_DAILY_TAC);
+    out.stuckRebalance = s;
   }
   return out;
 }

@@ -42,6 +42,13 @@ export function reverseOptions(C) {
   };
 }
 
+export function confirmedAssetNotes(holdings, asset, { positiveOnly = false } = {}) {
+  const e = holdings instanceof Map ? holdings.get(asset) : null;
+  return ((e && e.utxos) || [])
+    .filter((x) => x && x.utxo && x.utxo.status && x.utxo.status.confirmed && !x.stealthTweakedSk && (!positiveOnly || (x.amount != null && BigInt(x.amount) > 0n)))
+    .map((x) => ({ txid: x.utxo.txid, vout: x.utxo.vout, value: x.utxo.value, amount: BigInt(x.amount), blinding: BigInt(x.blinding) }));
+}
+
 // The confirmed TAC notes at the reverse address, as the lock takes them: the ones at its own address (the wallet the module reads must be the reverse key's).
 // `tacit` is the namespace the daemon loads; its wallet is set to the reverse key by the caller.
 // A scan that fails is logged and thrown (the service then answers "not available", never an empty address that reads as no TAC).
@@ -51,10 +58,7 @@ export function makeReverseInventory({ tacit, asset, log = () => {} }) {
       let h;
       try { h = await tacit.scanHoldings(); }
       catch (e) { log({ level: 'warn', msg: 'reverse: the notes at the reverse address could not be read', error: String((e && e.message) || e).slice(0, 200) }); throw e; }
-      const e = h instanceof Map ? h.get(asset) : null;
-      return ((e && e.utxos) || [])
-        .filter((x) => x.utxo && x.utxo.status && x.utxo.status.confirmed && !x.stealthTweakedSk)
-        .map((x) => ({ txid: x.utxo.txid, vout: x.utxo.vout, value: x.utxo.value, amount: BigInt(x.amount), blinding: BigInt(x.blinding) }));
+      return confirmedAssetNotes(h, asset);
     },
   };
 }

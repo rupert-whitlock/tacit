@@ -4,7 +4,7 @@
 
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { reverseKeyOf, reverseSeedOf, reverseOptions, makeReverseInventory, routed } from '../fastbridge-lp/lib/reverse.mjs';
+import { reverseKeyOf, reverseSeedOf, reverseOptions, confirmedAssetNotes, makeReverseInventory, routed } from '../fastbridge-lp/lib/reverse.mjs';
 import { SECP_N } from '../dapp/bulletproofs.js';
 import { hmac, sha256 } from '../dapp/vendor/tacit-deps.min.js';
 
@@ -93,6 +93,23 @@ test('the notes it reads: this asset\'s confirmed ones at the address, as the lo
   assert.deepEqual(notes.map((n) => `${n.txid.slice(0, 2)}:${n.vout}`), ['dd:0', 'ee:4'], 'an unconfirmed note, one with no status, a stealth one and another asset\'s are left out');
   assert.deepEqual(notes[0], { txid: 'dd'.repeat(32), vout: 0, value: 700, amount: 12345678901234n, blinding: 7n });
   assert.deepEqual([notes[1].amount, notes[1].blinding, notes[1].value], [42n, 77n, 546], 'amounts read as numbers or strings come out as BigInt');
+});
+
+test('confirmedAssetNotes: filters confirmed non-stealth notes and honors positiveOnly', () => {
+  const rows = [
+    held({ utxo: { vout: 0 }, amount: '500', blinding: '11' }),
+    held({ utxo: { vout: 1 }, amount: 0n, blinding: '12' }),
+    held({ utxo: { vout: 3, status: { confirmed: false } }, amount: 900n }),
+    held({ utxo: { vout: 4 }, amount: 900n, stealth: true }),
+  ];
+  const map = new Map([[ASSET, { utxos: rows }]]);
+  assert.deepEqual(confirmedAssetNotes(map, ASSET).map((n) => n.vout), [0, 1], 'default keeps 0n confirmed non-stealth notes');
+
+  const withNull = new Map([[ASSET, { utxos: [...rows, { utxo: { txid: 'dd'.repeat(32), vout: 2, value: 700, status: { confirmed: true } }, amount: null, blinding: '13' }] }]]);
+  const pos = confirmedAssetNotes(withNull, ASSET, { positiveOnly: true });
+  assert.deepEqual(pos, [{ txid: 'dd'.repeat(32), vout: 0, value: 700, amount: 500n, blinding: 11n }], 'positiveOnly drops 0n and null amounts');
+  assert.deepEqual(confirmedAssetNotes(map, 'ee'.repeat(32), { positiveOnly: true }), [], 'unknown asset returns empty array');
+  assert.deepEqual(confirmedAssetNotes(null, ASSET), [], 'non-Map holdings returns empty array');
 });
 
 test('no notes when the scan finds none of the asset, and it does not guess when the scan is not what it expects', async () => {
